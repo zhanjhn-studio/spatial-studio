@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "@mlightcad/libredwg-web": "^0.9.17",
+    "esbuild": "^0.28.2"
+  }
+}
