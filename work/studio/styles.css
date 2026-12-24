@@ -196,6 +196,13 @@ dialog::backdrop{background:#19261e66}
 .project-row .modal-option{flex:1;margin-bottom:0}
 .project-row .project-delete{flex:none;color:#a44a41}
 .project-row .project-delete:hover{background:#fbeceb;color:#8e2f27}
+.layer-list{display:flex;flex-direction:column;gap:6px;max-height:56vh;overflow:auto;margin-top:4px}
+.layer-row{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;background:#fff;font-size:12px;cursor:pointer}
+.layer-row:hover{background:#f4f8f2}
+.layer-row input{accent-color:#2b8057;margin:0}
+.layer-swatch{width:14px;height:14px;border-radius:4px;flex:none;border:1px solid #00000014}
+.layer-name{flex:1;color:var(--ink)}
+.layer-count{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .drop-zone{display:flex;flex-direction:column;align-items:center;gap:6px;border:1.5px dashed #a9c5ab;border-radius:10px;background:#f4f8f1;padding:17px 12px;margin-bottom:13px;text-align:center;color:#42644c}
 .drop-zone .icon{width:25px;height:25px}
 .drop-zone strong{font-size:13px}
