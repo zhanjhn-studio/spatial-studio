@@ -9,6 +9,7 @@ const root=dirname(fileURLToPath(import.meta.url));
 const setup=await makeDwgWorkerSource();
 const fixture=await readFile(join(root,'fixtures','example_2000.dwg'));
 const source=await readFile(join(root,'..','cad.js'),'utf8');
+const parser=await readFile(join(root,'..','vendor','dxf-parser.js'),'utf8');
 const data=fixture.buffer.slice(fixture.byteOffset,fixture.byteOffset+fixture.byteLength);
 const bootstrap=[
   "const {parentPort,workerData}=require('node:worker_threads');",
@@ -27,6 +28,6 @@ const result=await new Promise((resolve,reject)=>{
 await worker.terminate();
 if(!result.ok)throw Error(result.error);
 const dxf=new TextDecoder().decode(result.data);
-const cad=runInNewContext(source+'\nCad.parse(raw)',{raw:dxf,Map,Math,Number,Infinity,Error,String});
+const cad=runInNewContext(parser+'\n'+source+'\nCad.parse(raw)',{raw:dxf,Map,Math,Number,Infinity,Error,String});
 if(!cad.markup||!cad.width||!cad.height)throw Error('DXF geometry is empty');
 console.log('DWG 导入验证成功',JSON.stringify({width:cad.width,height:cad.height,walls:cad.walls.length,dxfBytes:result.data.byteLength}));

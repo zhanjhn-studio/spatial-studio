@@ -7,5 +7,9 @@ DWG 解析使用 @mlightcad/libredwg-web 0.9.17 和 GNU LibreDWG，按 GPL-3.0 �
 - https://www.gnu.org/software/libredwg/
 - https://www.gnu.org/licenses/gpl-3.0.html
 
+DXF 解析使用 dxf-parser（MIT，开源 dxf-viewer 的解析内核），源码随附于 vendor/dxf-parser.js。
+
+- https://github.com/gdsestimating/dxf-parser
+
 项目内的 dwg-reader/entry.js 和 dwg-reader/build.mjs 用于将解析器打包到离线页面。
 构建使用 npm install 和 node build.mjs。分发含解析器的成品时请保留许可证及相应源码资料。

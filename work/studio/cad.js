@@ -1,104 +1,93 @@
 const Cad = (() => {
   const esc = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
   const units = {1:.0254,2:.3048,3:1609.344,4:.001,5:.01,6:1,7:1000,8:2.54e-8,9:2.54e-5,10:.9144,14:.1,15:10,16:100,21:1200/3937};
-  const get = (r,c,d='') => r.find(p=>p[0]===c)?.[1] ?? d;
-  const num = (r,c,d=0) => {const n=Number(get(r,c,d));return Number.isFinite(n)?n:d};
-  const pointList = r => {
-    const pts=[]; let p=null;
-    for (const [c,v] of r) {
-      if(c===10){p={x:Number(v),y:0,b:0};pts.push(p)}
-      else if(c===20&&p)p.y=Number(v);
-      else if(c===42&&p)p.b=Number(v);
-    }
-    return pts.filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y));
-  };
-  const bulge = (a,b,k) => {
+  const identity=[1,0,0,1,0,0];
+  const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
+  const transform=(m,p)=>({x:m[0]*p.x+m[2]*p.y+m[4],y:m[1]*p.x+m[3]*p.y+m[5]});
+  const bulge=(a,b,k)=>{
     if(!Number.isFinite(k)||Math.abs(k)<1e-6)return [a,b];
     const dx=b.x-a.x,dy=b.y-a.y,dist=Math.hypot(dx,dy);
     if(!dist)return [a,b];
     const cx=(a.x+b.x)/2-dy*(1-k*k)/(4*k),cy=(a.y+b.y)/2+dx*(1-k*k)/(4*k);
     const start=Math.atan2(a.y-cy,a.x-cx),sweep=4*Math.atan(k),rad=Math.hypot(a.x-cx,a.y-cy);
     const n=Math.max(3,Math.ceil(Math.abs(sweep)*8)),out=[];
-    for(let i=0;i<=n;i++){let t=start+sweep*i/n;out.push({x:cx+rad*Math.cos(t),y:cy+rad*Math.sin(t)})}
+    for(let i=0;i<=n;i++){const t=start+sweep*i/n;out.push({x:cx+rad*Math.cos(t),y:cy+rad*Math.sin(t)})}
     return out;
   };
-  const poly = (pts,closed) => {
-    if(pts.length<2)return [];
-    const out=[];
-    for(let i=0;i<pts.length-(closed?0:1);i++){
-      const s=bulge(pts[i],pts[(i+1)%pts.length],pts[i].b||0);
-      out.push(...(i?s.slice(1):s));
+  const tessellate=(pts,closed)=>{
+    const out=[];const n=pts.length;if(!n)return out;
+    const count=closed?n:n-1;
+    for(let i=0;i<count;i++){
+      const a=pts[i],b=pts[(i+1)%n],seg=bulge(a,b,a.bulge||0);
+      for(let j=0;j<seg.length;j++)if(!(i>0&&j===0))out.push(seg[j]);
     }
     return out;
   };
-  const identity=[1,0,0,1,0,0];
-  const mul=(a,b)=>[a[0]*b[0]+a[2]*b[1],a[1]*b[0]+a[3]*b[1],a[0]*b[2]+a[2]*b[3],a[1]*b[2]+a[3]*b[3],a[0]*b[4]+a[2]*b[5]+a[4],a[1]*b[4]+a[3]*b[5]+a[5]];
-  const transform=(m,p)=>({x:m[0]*p.x+m[2]*p.y+m[4],y:m[1]*p.x+m[3]*p.y+m[5]});
   const arc=(x,y,rx,ry,start,end)=>{
     while(end<=start)end+=Math.PI*2;
     const n=Math.min(160,Math.max(12,Math.ceil((end-start)*12))),out=[];
     for(let i=0;i<=n;i++){const t=start+(end-start)*i/n;out.push({x:x+rx*Math.cos(t),y:y+ry*Math.sin(t)})}
     return out;
   };
+  const ellipsePts=(center,major,ratio,start,end)=>{
+    const rx=Math.hypot(major.x,major.y)||1,ry=rx*ratio,base=Math.atan2(major.y,major.x);
+    while(end<=start)end+=Math.PI*2;
+    const n=Math.min(160,Math.max(12,Math.ceil((end-start)*12))),out=[];
+    for(let i=0;i<=n;i++){
+      const t=start+(end-start)*i/n,c=Math.cos(t),s=Math.sin(t);
+      const lx=rx*c,ly=ry*s;
+      out.push({x:center.x+lx*Math.cos(base)-ly*Math.sin(base),y:center.y+lx*Math.sin(base)+ly*Math.cos(base)});
+    }
+    return out;
+  };
   function parse(raw){
     if(raw.startsWith('AutoCAD Binary DXF'))throw Error('请将二进制 DXF 另存为 ASCII DXF。');
-    const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/),pairs=[];
-    for(let i=0;i+1<lines.length;i+=2){const c=Number(lines[i].trim());if(Number.isInteger(c))pairs.push([c,lines[i+1].trim()])}
-    let unitCode=0;
-    for(let i=0;i<pairs.length-1;i++)if(pairs[i][0]===9&&pairs[i][1]==='$INSUNITS'){unitCode=Number(pairs[i+1][1]);break}
-    const records=[];let r=null;
-    for(const p of pairs){if(p[0]===0){r=[p];records.push(r)}else if(r)r.push(p)}
-    const entities=[],blocks=new Map();let section='',block=null;
-    for(const rec of records){
-      const type=rec[0][1];
-      if(type==='SECTION'){section=get(rec,2);continue}
-      if(type==='ENDSEC'){section='';block=null;continue}
-      if(section==='BLOCKS'){
-        if(type==='BLOCK'){block={base:{x:num(rec,10),y:num(rec,20)},records:[]};blocks.set(get(rec,2),block)}
-        else if(type==='ENDBLK')block=null;
-        else if(block)block.records.push(rec);
-      }else if(section==='ENTITIES')entities.push(rec);
-    }
+    const Parser=globalThis.DxfParser;
+    if(!Parser)throw Error('缺少 DXF 解析器');
+    const doc=new Parser().parse(raw);
+    if(!doc||!Array.isArray(doc.entities))throw Error('未找到可显示的线段或多段线，请导出包含二维线条的 ASCII DXF。');
+    const blocks=doc.blocks||{};
     const paths=[],labels=[];
-    const emit=(pts,layer,m)=>{
+    const emit=(pts,layer)=>{
       if(pts.length<2||paths.length>=50000)return;
-      const out=pts.map(p=>transform(m,p)).filter(p=>Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<1e12&&Math.abs(p.y)<1e12);
+      const out=pts.filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<1e12&&Math.abs(p.y)<1e12);
       if(out.length>=2)paths.push({pts:out,layer});
     };
-    const visit=(recs,m,depth=0,parentLayer='0')=>{
-      if(depth>6)return;
-      for(let i=0;i<recs.length;i++){
-        const rec=recs[i],type=rec[0][1];let layer=get(rec,8,'0');if(layer==='0')layer=parentLayer;
-        const p={x:num(rec,10),y:num(rec,20)};
-        if(type==='LINE')emit([p,{x:num(rec,11),y:num(rec,21)}],layer,m);
-        else if(type==='LWPOLYLINE')emit(poly(pointList(rec),!!(num(rec,70)&1)),layer,m);
-        else if(type==='POLYLINE'){
-          const pts=[];
-          while(i+1<recs.length&&recs[i+1][0][1]==='VERTEX'){const v=recs[++i];pts.push({x:num(v,10),y:num(v,20),b:num(v,42)})}
-          if(recs[i+1]?.[0][1]==='SEQEND')i++;
-          emit(poly(pts,!!(num(rec,70)&1)),layer,m);
-        }else if(type==='CIRCLE'||type==='ARC'){
-          const a=type==='CIRCLE'?0:num(rec,50)*Math.PI/180,b=type==='CIRCLE'?Math.PI*2:num(rec,51)*Math.PI/180;
-          emit(arc(p.x,p.y,num(rec,40),num(rec,40),a,b),layer,m);
-        }else if(type==='ELLIPSE'){
-          const mx=num(rec,11),my=num(rec,21),ratio=num(rec,40,1),a=num(rec,41,0),b=num(rec,42,Math.PI*2);
-          const pts=arc(0,0,1,1,a,b).map(q=>({x:p.x+mx*q.x-my*ratio*q.y,y:p.y+my*q.x+mx*ratio*q.y}));
-          emit(pts,layer,m);
-        }else if(type==='SPLINE'){
-          const pts=pointList(rec);if(pts.length>1)emit(pts,layer,m);
-        }else if(type==='TEXT'||type==='MTEXT'){
-          const q=transform(m,p),value=rec.filter(a=>a[0]===1||a[0]===3).map(a=>a[1]).join('').replace(/\\P/g,' ').replace(/\{[^}]*\}/g,'').slice(0,150);
-          const size=num(rec,40,1)*Math.hypot(m[0],m[1]);
-          if(value&&!value.includes('\uFFFD')&&size>0)labels.push({p:q,text:value,size});
-        }else if(type==='INSERT'){
-          const b=blocks.get(get(rec,2));if(!b)continue;
-          const a=num(rec,50)*Math.PI/180,sx=num(rec,41,1),sy=num(rec,42,1),c=Math.cos(a),s=Math.sin(a);
-          const t=[c*sx,s*sx,-s*sy,c*sy,p.x-c*sx*b.base.x+s*sy*b.base.y,p.y-s*sx*b.base.x-c*sy*b.base.y];
-          visit(b.records,mul(m,t),depth+1,layer);
-        }
+    const visit=(ent,layer,m)=>{
+      const type=ent.type;
+      const L=ent.layer==='0'?layer:(ent.layer||layer);
+      const xf=p=>transform(m,p);
+      if(type==='LINE'||type==='3DFACE'||type==='SOLID'){
+        const vs=(type==='SOLID'?ent.points:ent.vertices)||[];
+        emit(vs.map(p=>xf(p)),L);
+      }else if(type==='LWPOLYLINE'||type==='POLYLINE'){
+        const pts=(ent.vertices||[]).map(p=>{const q=xf(p);return {x:q.x,y:q.y,bulge:p.bulge||0}});
+        emit(tessellate(pts,!!ent.shape),L);
+      }else if(type==='ARC'||type==='CIRCLE'){
+        const c=ent.center;if(!c||!ent.radius)return;
+        const a=type==='CIRCLE'?0:(ent.startAngle||0),b=type==='CIRCLE'?Math.PI*2:(ent.endAngle??(a+Math.PI*2));
+        emit(arc(c.x,c.y,ent.radius,ent.radius,a,b).map(xf),L);
+      }else if(type==='ELLIPSE'){
+        if(!ent.center||!ent.majorAxisEndPoint)return;
+        emit(ellipsePts(ent.center,ent.majorAxisEndPoint,ent.axisRatio||1,ent.startAngle||0,ent.endAngle||(Math.PI*2)).map(xf),L);
+      }else if(type==='SPLINE'){
+        const pts=(Array.isArray(ent.fitPoints)&&ent.fitPoints.length?ent.fitPoints:ent.controlPoints)||[];
+        if(pts.length>1)emit(pts.map(xf),L);
+      }else if(type==='TEXT'||type==='MTEXT'){
+        const p=type==='TEXT'?ent.startPoint:ent.position;
+        const h=type==='TEXT'?(ent.textHeight||0):(ent.height||ent.textHeight||0);
+        const value=(ent.text||'').replace(/\\P/g,' ').replace(/\{[^}]*\}/g,'').slice(0,150);
+        if(p&&value&&!value.includes('\uFFFD')&&h>0)labels.push({p:xf(p),text:value,size:h});
+      }else if(type==='INSERT'){
+        const b=blocks[ent.name];if(!b)return;
+        const pos=ent.position||{x:0,y:0},base=b.position||{x:0,y:0};
+        const sx=ent.xScale||1,sy=ent.yScale||1,rot=ent.rotation||0,c=Math.cos(rot),s=Math.sin(rot);
+        const t=[c*sx,s*sx,-s*sy,c*sy,pos.x-c*sx*base.x+s*sy*base.y,pos.y-s*sx*base.x-c*sy*base.y];
+        const next=mul(m,t);
+        for(const child of b.entities||[])visit(child,L,next);
       }
     };
-    visit(entities,identity);
+    for(const ent of doc.entities)visit(ent,ent.layer||'0',identity);
     if(!paths.length)throw Error('未找到可显示的线段或多段线，请导出包含二维线条的 ASCII DXF。');
     const xs=[],ys=[];
     for(const path of paths)for(const p of path.pts){xs.push(p.x);ys.push(p.y)}
@@ -109,10 +98,7 @@ const Cad = (() => {
         const range=a[hi]-a[lo];
         if(!(range>0))break;
         let gap=0,cut=-1;
-        for(let i=lo;i<hi;i++){
-          const next=a[i+1]-a[i];
-          if(next>gap){gap=next;cut=i}
-        }
+        for(let i=lo;i<hi;i++){const next=a[i+1]-a[i];if(next>gap){gap=next;cut=i}}
         if(cut<0||gap<=range*.05)break;
         if(cut-lo+1>=hi-cut)hi=cut;else lo=cut+1;
       }
@@ -133,7 +119,9 @@ const Cad = (() => {
     }
     let labelMarkup='';
     for(const l of labels){const p=cv(l.p),size=Math.max(.01,l.size*scale);labelMarkup+=`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`}
-    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit:units[unitCode]?units[unitCode]/scale:null,walls,
+    const header=doc.header||{},unitCode=Number(header['$INSUNITS']);
+    const metersPerUnit=units[unitCode]?units[unitCode]/scale:null;
+    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit,walls,
       markup:`<g fill="none" stroke="#55665a" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">${markup}</g><g fill="#55665a" font-family="Arial,Microsoft YaHei,sans-serif">${labelMarkup}</g>`};
   }
   return {parse};

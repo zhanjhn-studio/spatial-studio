@@ -6,7 +6,7 @@ import {dirname,join,resolve} from 'node:path';
 const root=dirname(fileURLToPath(import.meta.url));
 const read=name=>readFile(join(root,name),'utf8');
 const [shell,styles,...modules]=await Promise.all([
-  read('index.html'),read('styles.css'),...['sample.js','cad.js','tiff.js','archive.js','model.js','wall-finder.js','app.js'].map(read)
+  read('index.html'),read('styles.css'),...['sample.js','vendor/dxf-parser.js','cad.js','tiff.js','archive.js','model.js','wall-finder.js','app.js'].map(read)
 ]);
 const output=resolve(root,'../../outputs');
 const app=modules.pop();
