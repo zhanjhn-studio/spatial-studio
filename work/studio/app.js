@@ -65,9 +65,13 @@
   function svgDocument(markup,w,h){
     return '<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'">'+markup+'</svg>';
   }
+  function cadMarkup(p){
+    // 兼容旧项目里按 CAD 图层原色保存的图纸：统一为单一配色，避免高倍缩放下变成彩色色块
+    return (p.cadMarkup||'').replace(/(stroke|fill)="#[0-9a-fA-F]{6}"/g,(m,attr)=>attr==='stroke'?'stroke="#55665a"':'fill="#5f6f66"');
+  }
   function planSvg(p){
     if(p.kind==='sample')return svgDocument(Sample.architectureFor(p)+Sample.dimensions,p.width,p.height);
-    if(p.kind==='cad')return svgDocument(p.cadMarkup||'',p.width,p.height);
+    if(p.kind==='cad')return svgDocument(cadMarkup(p),p.width,p.height);
     return svgDocument('',p.width,p.height);
   }
   function textureUrl(p){
@@ -150,7 +154,7 @@
     const p=plan();$('plan-content').innerHTML='';
     if(p.kind==='sample'&&textureUrls.has(p.id)){URL.revokeObjectURL(textureUrls.get(p.id));textureUrls.delete(p.id)}
     if(p.kind==='sample')$('plan-content').innerHTML=Sample.architectureFor(p)+Sample.dimensions;
-    else if(p.kind==='cad')$('plan-content').innerHTML=p.cadMarkup||'';
+    else if(p.kind==='cad')$('plan-content').innerHTML=cadMarkup(p);
     else if(p.kind==='image'){
       const image=document.createElementNS('http://www.w3.org/2000/svg','image');
       image.setAttribute('href',assetUrl(p.previewAssetId||p.assetId));image.setAttribute('width',p.width);image.setAttribute('height',p.height);
@@ -248,7 +252,7 @@
     $('plan-count').textContent=state.plans.length;$('annotation-count').textContent=p.annotations.length;
     $('plan-list').innerHTML=state.plans.map(q=>{
       let thumb=q.kind==='sample'?'<svg viewBox="110 95 780 510">'+Sample.architectureFor(q)+'</svg>':
-        q.kind==='cad'?'<svg viewBox="0 0 '+q.width+' '+q.height+'">'+(q.cadMarkup||'')+'</svg>':
+        q.kind==='cad'?'<svg viewBox="0 0 '+q.width+' '+q.height+'">'+cadMarkup(q)+'</svg>':
         q.kind==='image'?'<img alt="" src="'+esc(assetUrl(q.previewAssetId||q.assetId))+'">':icon('layers');
       const detail=q.kind==='sample'?'示例图纸 · 2D':q.kind==='cad'?(q.sourceFormat==='DWG'?'DWG · 矢量图':'DXF · 矢量图'):q.kind==='image'?'图片平面图':'空白画布';
       return '<button class="plan-row '+(q.id===p.id?'selected':'')+'" data-plan="'+esc(q.id)+'"><span class="plan-thumb">'+thumb+'</span><span class="row-copy"><strong>'+esc(q.name)+'</strong><small>'+detail+'</small></span>'+(q.id===p.id?'<span class="active-badge">使用中</span>':'')+'</button>';
