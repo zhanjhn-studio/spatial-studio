@@ -65,18 +65,9 @@
   function svgDocument(markup,w,h){
     return '<svg xmlns="http://www.w3.org/2000/svg" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'">'+markup+'</svg>';
   }
-  function cadMarkup(p){
-    let html=p.cadMarkup||'';
-    const hidden=Array.isArray(p.hiddenCategories)?p.hiddenCategories:[];
-    if(hidden.length){
-      const re=/<g class="cad-cat" data-cat="([^"]+)">/g;
-      html=html.replace(re,(m,cat)=>hidden.includes(cat)?`<g class="cad-cat" data-cat="${cat}" style="display:none">`:m);
-    }
-    return html;
-  }
   function planSvg(p){
     if(p.kind==='sample')return svgDocument(Sample.architectureFor(p)+Sample.dimensions,p.width,p.height);
-    if(p.kind==='cad')return svgDocument(cadMarkup(p),p.width,p.height);
+    if(p.kind==='cad')return svgDocument(p.cadMarkup||'',p.width,p.height);
     return svgDocument('',p.width,p.height);
   }
   function textureUrl(p){
@@ -157,9 +148,9 @@
   }
   function renderPlan(){
     const p=plan();$('plan-content').innerHTML='';
-    if((p.kind==='sample'||p.kind==='cad')&&textureUrls.has(p.id)){URL.revokeObjectURL(textureUrls.get(p.id));textureUrls.delete(p.id)}
+    if(p.kind==='sample'&&textureUrls.has(p.id)){URL.revokeObjectURL(textureUrls.get(p.id));textureUrls.delete(p.id)}
     if(p.kind==='sample')$('plan-content').innerHTML=Sample.architectureFor(p)+Sample.dimensions;
-    else if(p.kind==='cad')$('plan-content').innerHTML=cadMarkup(p);
+    else if(p.kind==='cad')$('plan-content').innerHTML=p.cadMarkup||'';
     else if(p.kind==='image'){
       const image=document.createElementNS('http://www.w3.org/2000/svg','image');
       image.setAttribute('href',assetUrl(p.previewAssetId||p.assetId));image.setAttribute('width',p.width);image.setAttribute('height',p.height);
@@ -257,7 +248,7 @@
     $('plan-count').textContent=state.plans.length;$('annotation-count').textContent=p.annotations.length;
     $('plan-list').innerHTML=state.plans.map(q=>{
       let thumb=q.kind==='sample'?'<svg viewBox="110 95 780 510">'+Sample.architectureFor(q)+'</svg>':
-        q.kind==='cad'?'<svg viewBox="0 0 '+q.width+' '+q.height+'">'+cadMarkup(q)+'</svg>':
+        q.kind==='cad'?'<svg viewBox="0 0 '+q.width+' '+q.height+'">'+(q.cadMarkup||'')+'</svg>':
         q.kind==='image'?'<img alt="" src="'+esc(assetUrl(q.previewAssetId||q.assetId))+'">':icon('layers');
       const detail=q.kind==='sample'?'示例图纸 · 2D':q.kind==='cad'?(q.sourceFormat==='DWG'?'DWG · 矢量图':'DXF · 矢量图'):q.kind==='image'?'图片平面图':'空白画布';
       return '<button class="plan-row '+(q.id===p.id?'selected':'')+'" data-plan="'+esc(q.id)+'"><span class="plan-thumb">'+thumb+'</span><span class="row-copy"><strong>'+esc(q.name)+'</strong><small>'+detail+'</small></span>'+(q.id===p.id?'<span class="active-badge">使用中</span>':'')+'</button>';
@@ -354,9 +345,6 @@
     document.querySelectorAll('[data-tool]').forEach(b=>{b.classList.toggle('active',b.dataset.tool===mode);b.disabled=view==='3d'});
     document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===view));
     $('find-walls').disabled=mode==='detect';
-    const layerPlan=plan(),hasLayers=layerPlan.kind==='cad'&&Array.isArray(layerPlan.cadCategories)&&layerPlan.cadCategories.length>0;
-    $('manage-layers').hidden=!hasLayers;
-    $('manage-layers').disabled=view==='3d';
     $('view-title').textContent=view==='3d'?'三维预览':'平面视图';
     $('plan-svg').toggleAttribute('hidden',view==='3d');$('scene-canvas').hidden=view!=='3d';
     $('mode-banner').hidden=!drawing;
@@ -737,22 +725,6 @@
         });
       });
   };
-  $('manage-layers').onclick=()=>{
-    const p=plan();
-    if(p.kind!=='cad'||!Array.isArray(p.cadCategories)||!p.cadCategories.length)return;
-    const hidden=new Set(p.hiddenCategories||[]);
-    const rows=p.cadCategories.map(c=>'<label class="layer-row"><input type="checkbox" data-layer-cat="'+esc(c.key)+'"'+(hidden.has(c.key)?'':' checked')+'><span class="layer-swatch" style="background:'+esc(c.color)+'"></span><span class="layer-name">'+esc(c.label)+'</span><span class="layer-count">'+esc(String(c.count||''))+'</span></label>').join('');
-    showModal('识别与图层','<p>已按图层名称自动识别分类。取消勾选可隐藏对应类别，隐藏状态会随项目保存。</p><div class="layer-list">'+rows+'</div>'+modalActions('完成'),()=>{
-      bindModalActions(()=>closeModal());
-      $('modal-body').onchange=e=>{
-        const box=e.target.closest('[data-layer-cat]');if(!box)return;
-        const target=plan(),set=new Set(target.hiddenCategories||[]);
-        if(box.checked)set.delete(box.dataset.layerCat);else set.add(box.dataset.layerCat);
-        target.hiddenCategories=[...set];
-        renderPlan();if(view==='3d')scene.render();scheduleSave();
-      };
-    });
-  };
   document.addEventListener('keydown',e=>{
     if($('modal').open||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;
     if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&e.key.toLowerCase()==='z'){e.preventDefault();undo();return}
@@ -833,8 +805,6 @@
             };
             if(isCad){
               const cad=await readCad(visual);p.width=cad.width;p.height=cad.height;p.cadMarkup=cad.markup;
-              p.cadCategories=Array.isArray(cad.categories)?cad.categories:[];
-              p.hiddenCategories=[];
               if(cad.metersPerUnit)p.metersPerUnit=cad.metersPerUnit;
               p.walls=cad.walls.map(w=>({...w,id:uid(),thickness:.16}));
             }else{
@@ -965,9 +935,6 @@
       if(p.kind==='cad'){
         const source=nextAssets[p.previewAssetId||p.assetId];if(!source)throw Error('空间包缺少 CAD 图纸。');
         const cad=await readCad(source.blob);p.cadMarkup=cad.markup;p.width=cad.width;p.height=cad.height;
-        p.cadCategories=Array.isArray(cad.categories)?cad.categories:[];
-        const keys=new Set(p.cadCategories.map(c=>c.key));
-        p.hiddenCategories=(Array.isArray(src.hiddenCategories)?src.hiddenCategories:[]).filter(k=>keys.has(k));
       }
       if(p.kind==='image'&&!nextAssets[p.previewAssetId||p.assetId])throw Error('空间包缺少图片。');
       const point=q=>({x:finite(q?.x,0,0,p.width),y:finite(q?.y,0,0,p.height)});

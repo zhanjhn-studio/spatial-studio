@@ -40,23 +40,6 @@ const Cad = (() => {
     for(let i=0;i<=n;i++){const t=start+(end-start)*i/n;out.push({x:x+rx*Math.cos(t),y:y+ry*Math.sin(t)})}
     return out;
   };
-  const CATEGORIES=[
-    {key:'door',label:'门',color:'#b86a2e',test:/door|门|門/i},
-    {key:'window',label:'窗 / 幕墙',color:'#2f76a8',test:/window|wind|窗|glass|幕墙|幕牆|curtain|curtwall/i},
-    {key:'wall',label:'墙体',color:'#2e5a43',test:/wall|墙|牆|墻/i},
-    {key:'stair',label:'楼梯',color:'#7b5aa6',test:/stair|楼梯|樓梯|梯/i},
-    {key:'column',label:'柱',color:'#b04a4a',test:/column|\\bcol\\b|柱/i},
-    {key:'furniture',label:'家具 / 栏杆',color:'#94784a',test:/furn|家具|equip|设备|設備|洁具|潔具|toilet|plant|配景|rail|栏杆|欄杆|chair|table/i},
-    {key:'grid',label:'轴网',color:'#8b98a5',test:/axis|grid|轴|軸|dote|定位|center|中心线|中心線/i},
-    {key:'hatch',label:'填充',color:'#a9b3a5',test:/hatch|填充/i},
-    {key:'annotation',label:'标注 / 文字',color:'#5f6f66',test:/dim|anno|text|标注|標注|文字|symbol|title|说明|說明|pub_text|leader/i},
-    {key:'other',label:'其他',color:'#55665a'},
-  ];
-  const categoryFor=layer=>{
-    const name=String(layer||'');
-    for(const c of CATEGORIES)if(c.test&&c.test.test(name))return c.key;
-    return 'other';
-  };
   function parse(raw){
     if(raw.startsWith('AutoCAD Binary DXF'))throw Error('请将二进制 DXF 另存为 ASCII DXF。');
     const lines=raw.replace(/^\uFEFF/,'').split(/\r?\n/),pairs=[];
@@ -106,7 +89,7 @@ const Cad = (() => {
         }else if(type==='TEXT'||type==='MTEXT'){
           const q=transform(m,p),value=rec.filter(a=>a[0]===1||a[0]===3).map(a=>a[1]).join('').replace(/\\P/g,' ').replace(/\{[^}]*\}/g,'').slice(0,150);
           const size=num(rec,40,1)*Math.hypot(m[0],m[1]);
-          if(value&&!value.includes('\uFFFD')&&size>0)labels.push({p:q,text:value,size,layer});
+          if(value&&!value.includes('\uFFFD')&&size>0)labels.push({p:q,text:value,size});
         }else if(type==='INSERT'){
           const b=blocks.get(get(rec,2));if(!b)continue;
           const a=num(rec,50)*Math.PI/180,sx=num(rec,41,1),sy=num(rec,42,1),c=Math.cos(a),s=Math.sin(a);
@@ -140,30 +123,18 @@ const Cad = (() => {
     const cv=p=>({x:(p.x-minX)*scale+pad,y:(maxY-p.y)*scale+pad});
     const fmt=n=>Number(n.toFixed(3));
     let walls=[],markup='';
-    const groups={};
-    for(const c of CATEGORIES)groups[c.key]={paths:[],labels:[]};
     for(const path of paths){
       const pts=path.pts.map(cv);
       const d=pts.map((p,i)=>`${i?'L':'M'}${fmt(p.x)} ${fmt(p.y)}`).join(' ');
-      groups[categoryFor(path.layer)].paths.push(`<path d="${d}"/>`);
+      markup+=`<path d="${d}"/>`;
       if(/wall|墙|牆|墻/i.test(path.layer)&&pts.length<=100){
         for(let i=1;i<pts.length&&walls.length<1500;i++)if(Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y)>3)walls.push({a:pts[i-1],b:pts[i]});
       }
     }
-    for(const l of labels){
-      const p=cv(l.p),size=Math.max(.01,l.size*scale);
-      groups[categoryFor(l.layer)].labels.push(`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`);
-    }
-    const categories=[];
-    for(const c of CATEGORIES){
-      const g=groups[c.key];const count=g.paths.length+g.labels.length;if(!count)continue;
-      categories.push({key:c.key,label:c.label,color:c.color,count});
-      markup+=`<g class="cad-cat" data-cat="${c.key}">`;
-      if(g.paths.length)markup+=`<g fill="none" stroke="${c.color}" stroke-width="1.1" stroke-linejoin="round" stroke-linecap="round">${g.paths.join('')}</g>`;
-      if(g.labels.length)markup+=`<g fill="${c.color}" stroke="none" font-family="Arial,Microsoft YaHei,sans-serif">${g.labels.join('')}</g>`;
-      markup+='</g>';
-    }
-    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit:units[unitCode]?units[unitCode]/scale:null,walls,categories,markup};
+    let labelMarkup='';
+    for(const l of labels){const p=cv(l.p),size=Math.max(.01,l.size*scale);labelMarkup+=`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`}
+    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit:units[unitCode]?units[unitCode]/scale:null,walls,
+      markup:`<g fill="none" stroke="#55665a" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">${markup}</g><g fill="#55665a" font-family="Arial,Microsoft YaHei,sans-serif">${labelMarkup}</g>`};
   }
   return {parse};
 })();
