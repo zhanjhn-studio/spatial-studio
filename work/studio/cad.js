@@ -47,11 +47,15 @@ const Cad = (() => {
     const doc=new Parser().parse(raw);
     if(!doc||!Array.isArray(doc.entities))throw Error('未找到可显示的线段或多段线，请导出包含二维线条的 ASCII DXF。');
     const blocks=doc.blocks||{};
-    const paths=[],labels=[];
+    const paths=[],labels=[],wallRaw=[];
+    const WALL_RE=/wall|墙|牆|墻/i;
     const emit=(pts,layer)=>{
-      if(pts.length<2||paths.length>=50000)return;
       const out=pts.filter(p=>p&&Number.isFinite(p.x)&&Number.isFinite(p.y)&&Math.abs(p.x)<1e12&&Math.abs(p.y)<1e12);
-      if(out.length>=2)paths.push({pts:out,layer});
+      if(out.length<2)return;
+      if(WALL_RE.test(layer)){
+        for(let i=1;i<out.length&&wallRaw.length<30000;i++)wallRaw.push({a:out[i-1],b:out[i]});
+      }
+      if(paths.length<50000)paths.push({pts:out,layer});
     };
     const visit=(ent,layer,m)=>{
       const type=ent.type;
@@ -108,14 +112,17 @@ const Cad = (() => {
     const rw=Math.max(1e-6,maxX-minX),rh=Math.max(1e-6,maxY-minY),scale=Math.min(920/rw,600/rh),pad=35;
     const cv=p=>({x:(p.x-minX)*scale+pad,y:(maxY-p.y)*scale+pad});
     const fmt=n=>Number(n.toFixed(3));
-    let walls=[],markup='';
+    let markup='';
     for(const path of paths){
       const pts=path.pts.map(cv);
       const d=pts.map((p,i)=>`${i?'L':'M'}${fmt(p.x)} ${fmt(p.y)}`).join(' ');
       markup+=`<path d="${d}"/>`;
-      if(/wall|墙|牆|墻/i.test(path.layer)&&pts.length<=100){
-        for(let i=1;i<pts.length&&walls.length<1500;i++)if(Math.hypot(pts[i].x-pts[i-1].x,pts[i].y-pts[i-1].y)>3)walls.push({a:pts[i-1],b:pts[i]});
-      }
+    }
+    let walls=[];
+    for(const s of wallRaw){
+      if(walls.length>=1500)break;
+      const a=cv(s.a),b=cv(s.b);
+      if(Math.hypot(b.x-a.x,b.y-a.y)>3)walls.push({a,b});
     }
     let labelMarkup='';
     for(const l of labels){const p=cv(l.p),size=Math.max(.01,l.size*scale);labelMarkup+=`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`}
