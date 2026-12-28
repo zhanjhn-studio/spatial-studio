@@ -89,11 +89,17 @@ const Cad = (() => {
       }else if(type==='SPLINE'){
         const pts=(Array.isArray(ent.fitPoints)&&ent.fitPoints.length?ent.fitPoints:ent.controlPoints)||[];
         if(pts.length>1)emit(pts.map(xf),L);
-      }else if(type==='TEXT'||type==='MTEXT'){
-        const p=type==='TEXT'?ent.startPoint:ent.position;
-        const h=type==='TEXT'?(ent.textHeight||0):(ent.height||ent.textHeight||0);
+      }else if(type==='TEXT'||type==='MTEXT'||type==='ATTDEF'){
+        const p=type==='MTEXT'?ent.position:ent.startPoint;
+        const h=type==='TEXT'||type==='ATTDEF'?(ent.textHeight||0):(ent.height||ent.textHeight||0);
         const value=(ent.text||'').replace(/\\P/g,' ').replace(/\{[^}]*\}/g,'').slice(0,150);
         if(p&&value&&!value.includes('\uFFFD')&&h>0)labels.push({p:xf(p),text:value,size:h,layer:L});
+      }else if(type==='DIMENSION'){
+        const b=blocks[ent.block];if(!b)return;
+        const pos=ent.anchorPoint||{x:0,y:0},base=(b.position)||{x:0,y:0};
+        const t=[1,0,0,1,pos.x-base.x,pos.y-base.y];
+        const next=mul(m,t);
+        for(const child of b.entities||[])visit(child,L,next);
       }else if(type==='INSERT'){
         const b=blocks[ent.name];if(!b)return;
         const pos=ent.position||{x:0,y:0},base=b.position||{x:0,y:0};
@@ -116,7 +122,8 @@ const Cad = (() => {
         let gap=0,cut=-1;
         for(let i=lo;i<hi;i++){const next=a[i+1]-a[i];if(next>gap){gap=next;cut=i}}
         if(cut<0||gap<=range*.05)break;
-        if(cut-lo+1>=hi-cut)hi=cut;else lo=cut+1;
+        const left=cut-lo+1,right=hi-cut;
+        if(left>=right){if(left<2)break;hi=cut}else{if(right<2)break;lo=cut+1}
       }
       return [a[lo],a[hi]];
     };
