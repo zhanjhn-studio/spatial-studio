@@ -122,7 +122,7 @@ const Cad = (() => {
     for(const s of wallRaw){
       if(walls.length>=1500)break;
       const a=cv(s.a),b=cv(s.b);
-      if(Math.hypot(b.x-a.x,b.y-a.y)>3)walls.push({a,b});
+      if(Math.hypot(b.x-a.x,b.y-a.y)>1)walls.push({a,b});
     }
     let labelMarkup='';
     for(const l of labels){const p=cv(l.p),size=Math.max(.01,l.size*scale);labelMarkup+=`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`}
