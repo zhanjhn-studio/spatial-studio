@@ -47,6 +47,17 @@ const Cad = (() => {
     const doc=new Parser().parse(raw);
     if(!doc||!Array.isArray(doc.entities))throw Error('未找到可显示的线段或多段线，请导出包含二维线条的 ASCII DXF。');
     const blocks=doc.blocks||{};
+    const layerTable=(doc.tables&&doc.tables.layer&&doc.tables.layer.layers)||{};
+    const layerColor=name=>{
+      const l=layerTable[name];
+      if(!l||!Number.isInteger(l.color))return null;
+      const r=(l.color>>16)&255,g=(l.color>>8)&255,b=l.color&255;
+      return '#'+[r,g,b].map(v=>v.toString(16).padStart(2,'0')).join('');
+    };
+    const layerHidden=name=>{
+      const l=layerTable[name];
+      return !!l&&(l.frozen===true||l.visible===false);
+    };
     const paths=[],labels=[],wallRaw=[];
     const WALL_RE=/wall|墙|牆|墻/i;
     const emit=(pts,layer)=>{
@@ -60,6 +71,7 @@ const Cad = (() => {
     const visit=(ent,layer,m)=>{
       const type=ent.type;
       const L=ent.layer==='0'?layer:(ent.layer||layer);
+      if(layerHidden(L))return;
       const xf=p=>transform(m,p);
       if(type==='LINE'||type==='3DFACE'||type==='SOLID'){
         const vs=(type==='SOLID'?ent.points:ent.vertices)||[];
@@ -81,7 +93,7 @@ const Cad = (() => {
         const p=type==='TEXT'?ent.startPoint:ent.position;
         const h=type==='TEXT'?(ent.textHeight||0):(ent.height||ent.textHeight||0);
         const value=(ent.text||'').replace(/\\P/g,' ').replace(/\{[^}]*\}/g,'').slice(0,150);
-        if(p&&value&&!value.includes('\uFFFD')&&h>0)labels.push({p:xf(p),text:value,size:h});
+        if(p&&value&&!value.includes('\uFFFD')&&h>0)labels.push({p:xf(p),text:value,size:h,layer:L});
       }else if(type==='INSERT'){
         const b=blocks[ent.name];if(!b)return;
         const pos=ent.position||{x:0,y:0},base=b.position||{x:0,y:0};
@@ -112,11 +124,16 @@ const Cad = (() => {
     const rw=Math.max(1e-6,maxX-minX),rh=Math.max(1e-6,maxY-minY),scale=Math.min(920/rw,600/rh),pad=35;
     const cv=p=>({x:(p.x-minX)*scale+pad,y:(maxY-p.y)*scale+pad});
     const fmt=n=>Number(n.toFixed(3));
-    let markup='';
+    const colorGroups={};
+    const groupFor=color=>{if(!colorGroups[color])colorGroups[color]={paths:[],labels:[]};return colorGroups[color]};
     for(const path of paths){
       const pts=path.pts.map(cv);
       const d=pts.map((p,i)=>`${i?'L':'M'}${fmt(p.x)} ${fmt(p.y)}`).join(' ');
-      markup+=`<path d="${d}"/>`;
+      groupFor(layerColor(path.layer)||'#55665a').paths.push(`<path d="${d}"/>`);
+    }
+    for(const l of labels){
+      const p=cv(l.p),size=Math.max(.01,l.size*scale);
+      groupFor(layerColor(l.layer)||'#5f6f66').labels.push(`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`);
     }
     let walls=[];
     for(const s of wallRaw){
@@ -124,12 +141,15 @@ const Cad = (() => {
       const a=cv(s.a),b=cv(s.b);
       if(Math.hypot(b.x-a.x,b.y-a.y)>1)walls.push({a,b});
     }
-    let labelMarkup='';
-    for(const l of labels){const p=cv(l.p),size=Math.max(.01,l.size*scale);labelMarkup+=`<text x="${fmt(p.x)}" y="${fmt(p.y)}" font-size="${fmt(size)}">${esc(l.text)}</text>`}
+    let markup='';
+    for(const color in colorGroups){
+      const g=colorGroups[color];
+      if(g.paths.length)markup+=`<g fill="none" stroke="${color}" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">${g.paths.join('')}</g>`;
+      if(g.labels.length)markup+=`<g fill="${color}" stroke="none" font-family="Arial,Microsoft YaHei,sans-serif">${g.labels.join('')}</g>`;
+    }
     const header=doc.header||{},unitCode=Number(header['$INSUNITS']);
     const metersPerUnit=units[unitCode]?units[unitCode]/scale:null;
-    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit,walls,
-      markup:`<g fill="none" stroke="#55665a" stroke-width="1.15" stroke-linejoin="round" stroke-linecap="round">${markup}</g><g fill="#55665a" font-family="Arial,Microsoft YaHei,sans-serif">${labelMarkup}</g>`};
+    return {width:Math.ceil(rw*scale+pad*2),height:Math.ceil(rh*scale+pad*2),scale,metersPerUnit,walls,markup};
   }
   return {parse};
 })();
