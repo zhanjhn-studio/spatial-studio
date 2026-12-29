@@ -23,7 +23,7 @@
   let state={id:uid(),name:'住宅空间示例',activePlanId:'plan-demo',plans:[demoPlan()]},assets={};
   let selectedId='photo-demo-1',selectedIds=new Set(['photo-demo-1']),view='2d',mode='select',zoom=1,pan={x:0,y:0},drag=null,pending=null,draft=[],hover=null,replaceId=null,candidates=[];
   let history=[],inspectorEditSnapshot=false;
-  let db=null,saveTimer=0,toastTimer=0,saveSequence=0,sessionRecords=new Map();
+  let db=null,saveTimer=0,toastTimer=0,saveSequence=0,sessionRecords=new Map(),clearing=false;
   const urls=new Map(),textureUrls=new Map();
   const plan=()=>state.plans.find(p=>p.id===state.activePlanId)||state.plans[0];
   const annotation=()=>plan().annotations.find(a=>a.id===selectedId);
@@ -118,6 +118,7 @@
   }
   async function saveNow(){
     clearTimeout(saveTimer);const serial=++saveSequence;
+    if(clearing)return;
     const record={id:state.id,name:state.name,updatedAt:Date.now(),state:clone(state),assets:{...assets}};
     sessionRecords.set(record.id,record);
     if(!db){status('仅保存在当前会话',false);return}
@@ -1034,7 +1035,7 @@
     if(db){try{records=await dbGet('projects')}catch(e){}}
     records.sort((a,b)=>b.updatedAt-a.updatedAt);
     showModal('打开项目','<p>选择本机项目，或打开之前导出的空间包。</p>'+
-      '<div id="local-projects"></div><div class="modal-actions"><button class="button quiet" id="new-project">'+icon('plus',true)+'新建项目</button><button class="button primary" id="open-bundle">'+icon('folder',true)+'打开空间包</button></div>',()=>{
+      '<div id="local-projects"></div><div class="modal-actions"><button class="button quiet danger" id="clear-local-data">'+icon('trash',true)+'清除本机数据</button><button class="button quiet" id="new-project">'+icon('plus',true)+'新建项目</button><button class="button primary" id="open-bundle">'+icon('folder',true)+'打开空间包</button></div>',()=>{
         $('local-projects').innerHTML=records.length?records.map(r=>
           '<div class="project-row"><button class="modal-option" data-local="'+esc(r.id)+'">'+icon('folder')+'<span><strong>'+esc(r.name)+'</strong><small>'+esc(new Date(r.updatedAt).toLocaleString())+(r.id===state.id?' · 当前项目':'')+'</small></span></button>'+
           '<button class="icon-button project-delete" data-delete-local="'+esc(r.id)+'" title="删除项目" aria-label="删除项目">'+icon('trash')+'</button></div>'
@@ -1050,6 +1051,28 @@
           closeModal();if(r.id!==state.id)await switchRecord(r);toast('项目已打开。');
         };
         $('open-bundle').onclick=()=>$('project-input').click();
+        $('clear-local-data').onclick=()=>{
+          showModal('清除本机数据','<p>将删除当前浏览器中保存的<b>全部项目</b>（图纸、墙体、标注和素材），删除后无法恢复。</p><p class="empty">已导出的空间包文件不受影响。</p>'+modalActions('清除'),()=>{
+            bindModalActions(async()=>{
+              const b=$('modal-confirm');if(b){b.disabled=true;b.textContent='正在清除'}
+              clearing=true;
+              try{
+                if(db){
+                  await new Promise((resolve,reject)=>{
+                    const tx=db.transaction(['projects','settings'],'readwrite');
+                    tx.objectStore('projects').clear();tx.objectStore('settings').clear();
+                    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+                  });
+                }
+                sessionRecords.clear();
+                for(const url of urls.values())URL.revokeObjectURL(url);
+                for(const url of textureUrls.values())URL.revokeObjectURL(url);
+                urls.clear();textureUrls.clear();
+                location.reload();
+              }catch(e){clearing=false;if(b){b.disabled=false;b.textContent='清除'}toast('清除失败：'+(e.message||e))}
+            });
+          });
+        };
         $('new-project').onclick=()=>showModal('新建项目','<div class="modal-field"><label for="new-name">项目名称</label><input id="new-name" maxlength="100" value="未命名项目"></div>'+modalActions('创建'),()=>{
           bindModalActions(async()=>{
             const name=$('new-name').value.trim()||'未命名项目',p=blankPlan();
