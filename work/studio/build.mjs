@@ -6,12 +6,15 @@ import {dirname,join,resolve} from 'node:path';
 const root=dirname(fileURLToPath(import.meta.url));
 const read=name=>readFile(join(root,name),'utf8');
 const [shell,styles,...modules]=await Promise.all([
-  read('index.html'),read('styles.css'),...['sample.js','vendor/dxf-parser.js','cad.js','tiff.js','archive.js','model.js','wall-finder.js','app.js'].map(read)
+  read('index.html'),read('styles.css'),...['sample.js','vendor/dxf-parser.js','vendor/pdfjs/pdf.min.js','cad.js','tiff.js','archive.js','model.js','wall-finder.js','app.js'].map(read)
 ]);
 const output=resolve(root,'../../outputs');
 const app=modules.pop();
 const license=await read('dwg-reader/COPYING-GPL-3.0.txt');
-const dwgWorker='globalThis.SpatialDwgLicense='+JSON.stringify(license)+';\n'+await makeDwgWorkerSource();
+const pdfWorker=await read('vendor/pdfjs/pdf.worker.min.js');
+const dwgWorker='globalThis.SpatialDwgLicense='+JSON.stringify(license)+';\n'
+  +'globalThis.SpatialPdfWorkerSource='+JSON.stringify(pdfWorker)+';\n'
+  +await makeDwgWorkerSource();
 const html=shell
   .replace('/* STYLES */',()=>styles)
   .replace('/* SAMPLE */',()=>(dwgWorker+'\n'+modules.join('\n\n')).replace(/<\/script/gi,'<\\/script'))

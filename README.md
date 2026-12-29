@@ -22,8 +22,9 @@
 
 ### 平面图
 
-- 支持导入 **DWG、DXF、PNG、JPEG、WebP、SVG、TIFF** 等平面图。
-- DWG 在本地通过 LibreDWG 的 WebAssembly 版本解析；特殊 DWG 解析失败时，可在导入对话框中提供备用 DXF 或图片。
+- 支持导入 **DWG、DXF、PDF、PNG、JPEG、WebP、SVG、TIFF** 等平面图。
+- PDF 在本地渲染第一页为平面图（可用作标注、画墙与三维预览的底图）。
+- DWG 在本地通过 LibreDWG 的 WebAssembly 版本解析；特殊 DWG 解析失败时，可在导入对话框中提供备用 DXF、PDF 或图片。
 - 支持多张平面图，可切换、重命名、删除。
 - 提供比例与墙高校准；DXF 中图层名包含 `wall` / `墙` 的线条会尝试自动生成墙体。
 - 图片平面图可从页面中提取横向、纵向长线作为候选墙线。

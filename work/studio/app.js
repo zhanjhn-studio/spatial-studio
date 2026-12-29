@@ -254,7 +254,7 @@
       let thumb=q.kind==='sample'?'<svg viewBox="110 95 780 510">'+Sample.architectureFor(q)+'</svg>':
         q.kind==='cad'?'<svg viewBox="0 0 '+q.width+' '+q.height+'">'+cadMarkup(q)+'</svg>':
         q.kind==='image'?'<img alt="" src="'+esc(assetUrl(q.previewAssetId||q.assetId))+'">':icon('layers');
-      const detail=q.kind==='sample'?'示例图纸 · 2D':q.kind==='cad'?(q.sourceFormat==='DWG'?'DWG · 矢量图':'DXF · 矢量图'):q.kind==='image'?'图片平面图':'空白画布';
+      const detail=q.kind==='sample'?'示例图纸 · 2D':q.kind==='cad'?(q.sourceFormat==='DWG'?'DWG · 矢量图':'DXF · 矢量图'):q.kind==='image'?(q.sourceFormat==='PDF'?'PDF 平面图':'图片平面图'):'空白画布';
       return '<button class="plan-row '+(q.id===p.id?'selected':'')+'" data-plan="'+esc(q.id)+'"><span class="plan-thumb">'+thumb+'</span><span class="row-copy"><strong>'+esc(q.name)+'</strong><small>'+detail+'</small></span>'+(q.id===p.id?'<span class="active-badge">使用中</span>':'')+'</button>';
     }).join('');
     $('annotation-list').innerHTML=p.annotations.length?p.annotations.map(a=>{
@@ -422,7 +422,7 @@
   $('modal-close').onclick=closeModal;
   $('help').onclick=()=>{
     showModal('使用指南','<ol class="guide-list">'+
-      '<li><strong>导入图纸</strong><br>在右侧导入 DXF 或图片，也可以拖入侧边栏。DWG 可直接导入，解析失败时可提供备用 DXF 或图片。</li>'+
+      '<li><strong>导入图纸</strong><br>在右侧导入 DXF、PDF 或图片，也可以拖入侧边栏。PDF 会渲染第一页作为平面图。DWG 可直接导入，解析失败时可提供备用 DXF、PDF 或图片。</li>'+
       '<li><strong>标注照片</strong><br>添加照片后点击拍摄位置。拖动范围框移动视角，拖动圆形和方形手柄调整方向、距离与视野。</li>'+
       '<li><strong>标注视频</strong><br>添加视频后沿拍摄路线逐点点击，点击完成。选中轨迹后可拖动节点。</li>'+
       '<li><strong>建立三维空间</strong><br>使用画墙工具沿墙体点击，完成后切换到 3D。选中墙体后可拖动墙体移动、拖动端点调整位置，点击墙体旁的红色 × 或按 Delete 键可删除。按住 Ctrl 再用左键拖动可框选多个墙体或标注，按 Delete 或 Backspace（退格键）批量删除，也可点击画布上方的删除按钮。滚轮缩放视图，右键拖动平移；3D 视图中拖动旋转、右键拖动平移。可在比例与墙高中校准实际距离和墙高。DXF 中名称含 wall 或墙的图层会尝试生成墙体。</li>'+
@@ -750,6 +750,32 @@
       return {display,...size};
     }finally{URL.revokeObjectURL(url)}
   }
+  let pdfWorkerUrl=null;
+  async function preparePdf(file){
+    const lib=globalThis.pdfjsLib;
+    if(!lib)throw Error('PDF 解析器未加载。');
+    if(!pdfWorkerUrl&&globalThis.SpatialPdfWorkerSource){
+      pdfWorkerUrl=URL.createObjectURL(new Blob([globalThis.SpatialPdfWorkerSource],{type:'text/javascript'}));
+      lib.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
+    }
+    const pdf=await lib.getDocument({data:new Uint8Array(await file.arrayBuffer())}).promise;
+    try{
+      const page=await pdf.getPage(1);
+      const base=page.getViewport({scale:1});
+      const scale=Math.min(3,2400/Math.max(base.width,base.height));
+      const viewport=page.getViewport({scale});
+      const canvas=document.createElement('canvas');
+      canvas.width=Math.max(1,Math.round(viewport.width));canvas.height=Math.max(1,Math.round(viewport.height));
+      const ctx=canvas.getContext('2d',{alpha:false});
+      ctx.fillStyle='#ffffff';ctx.fillRect(0,0,canvas.width,canvas.height);
+      await page.render({canvasContext:ctx,viewport,background:'#ffffff'}).promise;
+      const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+      if(!blob)throw Error('PDF 页面渲染失败。');
+      const out=new File([blob],file.name.replace(/\.pdf$/i,'')+'.png',{type:'image/png'});
+      out.__pdfPages=pdf.numPages;
+      return out;
+    }finally{try{await pdf.destroy()}catch(e){}}
+  }
   async function readCad(file){
     const raw=await file.arrayBuffer();let text;
     try{text=new TextDecoder('utf-8',{fatal:true}).decode(raw)}
@@ -776,10 +802,10 @@
   function openImport(first){
     let source=first||null,preview=null;
     showModal('导入平面图',
-      '<p>支持 DXF 矢量图与常见图片。DWG 在本机解析，也可选择备用预览。</p>'+
-      '<div id="drop-zone" class="drop-zone">'+icon('image')+'<strong id="source-label">选择或拖入平面图</strong><small>DXF、DWG、PNG、JPEG、WebP、SVG、TIFF 等</small><button class="mini-button" id="choose-source">选择文件</button></div>'+
-      '<input id="source-file" type="file" accept=".dxf,.dwg,image/*,.tif,.tiff,.heic,.heif" hidden>'+
-      '<div id="preview-field" class="modal-field" hidden><label>备用预览（可选）</label><button class="mini-button" id="choose-preview">选择 DXF 或图片</button><input id="preview-file" type="file" accept=".dxf,image/*,.tif,.tiff" hidden><small id="preview-label"></small></div>'+
+      '<p>支持 DXF 矢量图、PDF 与常见图片。DWG 在本机解析，也可选择备用预览。</p>'+
+      '<div id="drop-zone" class="drop-zone">'+icon('image')+'<strong id="source-label">选择或拖入平面图</strong><small>DXF、DWG、PDF、PNG、JPEG、WebP、SVG、TIFF 等</small><button class="mini-button" id="choose-source">选择文件</button></div>'+
+      '<input id="source-file" type="file" accept=".dxf,.dwg,.pdf,application/pdf,image/*,.tif,.tiff,.heic,.heif" hidden>'+
+      '<div id="preview-field" class="modal-field" hidden><label>备用预览（可选）</label><button class="mini-button" id="choose-preview">选择 DXF、PDF 或图片</button><input id="preview-file" type="file" accept=".dxf,.pdf,application/pdf,image/*,.tif,.tiff" hidden><small id="preview-label"></small></div>'+
       modalActions('导入'),()=>{
         const update=()=>{
           $('source-label').textContent=source?source.name:'选择或拖入平面图';
@@ -800,8 +826,9 @@
           if(!source)return;
           const button=$('modal-confirm');button.disabled=true;button.textContent='正在导入';
           try{
-            let visual=source;
+            let visual=source,pdfPages=0;
             if(extension(source.name)==='dwg')visual=preview||await convertDwg(source);
+            if(extension(visual.name)==='pdf'){visual=await preparePdf(visual);pdfPages=visual.__pdfPages||1;}
             
             const ext=extension(visual.name),isCad=ext==='dxf',p={
               id:uid(),name:source.name.replace(/\.[^.]+$/,''),kind:isCad?'cad':'image',sourceFormat:extension(source.name).toUpperCase(),
@@ -823,7 +850,7 @@
             pushHistory();
             state.plans.push(p);state.activePlanId=p.id;setSelection([]);view='2d';mode='select';pending=null;draft=[];zoom=1;pan={x:0,y:0};
             scene.reset();closeModal();renderAll();scheduleSave();
-            toast(isCad&&p.walls.length?'图纸与墙体已导入。':'图纸已导入，可在比例设置中校准。');
+            toast(pdfPages?(pdfPages>1?'PDF 已导入第 1 页（共 '+pdfPages+' 页），可在平面图中继续标注。':'PDF 已导入，可在平面图中继续标注。'):(isCad&&p.walls.length?'图纸与墙体已导入。':'图纸已导入，可在比例设置中校准。'));
           }catch(err){
             toast(err.message||'无法导入此文件。');button.disabled=false;button.textContent='导入';
           }
